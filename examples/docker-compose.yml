@@ -13,5 +13,5 @@ services:
     ports:
       - "8080:8080"
     volumes:
-      - ./providers/keycloak-email-domain-policy-0.1.0.jar:/opt/keycloak/providers/keycloak-email-domain-policy.jar:ro
+      - ./providers/keycloak-email-domain-policy-0.1.1.jar:/opt/keycloak/providers/keycloak-email-domain-policy.jar:ro
       - ./email-domains:/opt/keycloak/conf/email-domains:ro
