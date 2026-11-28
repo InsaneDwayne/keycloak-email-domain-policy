@@ -115,6 +115,20 @@ Pushing a tag or publishing a release by hand does not release anything.
 Never delete a pushed tag to release the same version again; release the next
 version instead.
 
+## Nightly builds
+
+[Nightly build](../.github/workflows/nightly.yml) builds `main` every night
+at 03:00 UTC, or when run by hand. It runs the unit tests and keeps the JAR
+and its `.sha256` as a workflow artifact. The JAR is named after the next
+version, e.g. `keycloak-email-domain-policy-0.2.0-nightly.jar`; the version
+is only set in the build, nothing is tagged or committed. Each successful
+build deletes the previous nightly, so there is only ever one, and releasing
+0.2.0 deletes `0.2.0-nightly`; a pre-release such as `0.2.0-rc.1` doesn't.
+The run's summary names the commit it was built from. Download the JAR from
+the newest run's **Artifacts**, which needs a GitHub login. Nightly JARs are
+for trying changes before a release, not for production. If no build
+succeeds for 30 days, the last nightly expires.
+
 ## Repository setup
 
 The workflows rely on these GitHub settings:
