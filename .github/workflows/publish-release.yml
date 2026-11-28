@@ -181,6 +181,27 @@ jobs:
       - name: Delete the release branch
         run: git push origin --delete "bot/release-$TAG" || true
 
+  delete-nightly:
+    name: Delete nightly of v${{ needs.detect.outputs.version }}
+    needs: [detect, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      # The nightly of 1.2.3-SNAPSHOT is 1.2.3-nightly; see nightly.yml. After
+      # a pre-release such as 1.2.3-rc.1, main stays on 1.2.3-SNAPSHOT and its
+      # nightly is kept.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: keycloak-email-domain-policy-${{ needs.detect.outputs.version }}-nightly
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME&per_page=100" \
+            --jq '.artifacts[].id' \
+            | while read -r id; do
+                echo "Deleting artifact $id ($NAME)"
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+              done
+
   next-version:
     name: Open PR for ${{ needs.detect.outputs.next }}
     needs: [detect, publish]

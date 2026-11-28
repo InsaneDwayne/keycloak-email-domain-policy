@@ -1,0 +1,82 @@
+# Builds the JAR from main every night and keeps it as a workflow artifact,
+# for trying changes before they are released. Only the newest nightly is
+# kept; publish-release.yml deletes it once its version is released.
+# Not a release: nothing is tagged or published. See docs/releasing.md.
+name: Nightly build
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build nightly JAR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Deletes the previous nightly artifact.
+      actions: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - id: version
+        name: Nightly version
+        run: |
+          # 0.2.0-SNAPSHOT becomes 0.2.0-nightly.
+          pom=$(mvn -B -q -ntp help:evaluate -Dexpression=project.version -DforceStdout)
+          version="${pom%-SNAPSHOT}-nightly"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "jar=keycloak-email-domain-policy-$version.jar" >> "$GITHUB_OUTPUT"
+      - name: Build and unit tests
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          JAR: ${{ steps.version.outputs.jar }}
+        run: |
+          # Only in this checkout; nothing is committed.
+          mvn -B -ntp versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+          mvn -B -ntp verify
+          cd target && sha256sum "$JAR" > "$JAR.sha256"
+      # Attestations in private repositories need GitHub Enterprise Cloud.
+      - uses: actions/attest-build-provenance@v4
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-path: target/${{ steps.version.outputs.jar }}
+      - id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: keycloak-email-domain-policy-${{ steps.version.outputs.version }}
+          path: |
+            target/${{ steps.version.outputs.jar }}
+            target/${{ steps.version.outputs.jar }}.sha256
+          if-no-files-found: error
+          retention-days: 30
+      # Only after the upload, so a failed build keeps the previous nightly.
+      - name: Delete older nightlies
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: ${{ steps.upload.outputs.artifact-id }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq ".artifacts[] | select((.name | test(\"^keycloak-email-domain-policy-.*-nightly$\")) and .id != $KEEP) | .id" \
+            | while read -r id; do
+                gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+              done
+      - name: Summary
+        env:
+          JAR: ${{ steps.version.outputs.jar }}
+        run: |
+          echo "Built \`$JAR\` from $GITHUB_REF_NAME at $GITHUB_SHA. Download it from this run's artifacts." >> "$GITHUB_STEP_SUMMARY"
